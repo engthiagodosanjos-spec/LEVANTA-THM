@@ -100,6 +100,8 @@
   .btn-mini.verm{background:var(--vermelho-bg); color:var(--vermelho)}
   .btn-mini.cinza{background:#EEF2F7; color:var(--texto)}
   .map-overlay{position:fixed; inset:0; background:#fff; z-index:100; display:flex; flex-direction:column}
+  .foto-overlay{position:fixed; inset:0; background:#000; z-index:120; display:flex; align-items:center; justify-content:center}
+  .foto-overlay img{max-width:100%; max-height:100%; object-fit:contain}
   .map-topo{padding:14px 16px; background:var(--azul); color:#fff; display:flex;
     justify-content:space-between; align-items:center; gap:10px; font-size:15px}
   .map-topo b{font-weight:700}
@@ -152,6 +154,8 @@
     <div id="sec-locais"></div>
     <div id="sec-recebidos"></div>
 
+    <button class="btn btn-branco" id="btn-arquivados" style="margin-top:8px">🗄️ Ver levantamentos arquivados</button>
+
     <div class="rodape">✓ Os dados são salvos neste aparelho</div>
   </div>
 
@@ -197,6 +201,21 @@
     <button class="btn-mini cinza" id="ver-fechar" style="padding:8px 18px">Fechar</button>
   </div>
   <div id="ver-conteudo" style="flex:1; overflow:auto; padding:16px"></div>
+</div>
+
+<!-- Levantamentos arquivados -->
+<div id="arq-overlay" class="map-overlay hidden">
+  <div class="map-topo">
+    <span><b>Arquivados</b></span>
+    <button class="btn-mini cinza" id="arq-fechar" style="padding:8px 18px">Fechar</button>
+  </div>
+  <div id="arq-conteudo" style="flex:1; overflow:auto; padding:16px"></div>
+</div>
+
+<!-- Foto ampliada -->
+<div id="foto-overlay" class="foto-overlay hidden">
+  <button class="btn-mini cinza" id="foto-fechar" style="position:absolute; top:16px; right:16px; padding:8px 18px; z-index:2">Fechar</button>
+  <img id="foto-img" alt="foto">
 </div>
 
 <div class="toast" id="toast"></div>
@@ -945,8 +964,8 @@ function verRecebido(x){
     c.appendChild(item("Colaborador", d.colaborador));
     c.appendChild(item("Data", d.dataHora));
     c.appendChild(item("Tipo de ramal", d.tipoRamal));
-    c.appendChild(item("Coord. padrão", d.padraoLat?(Number(d.padraoLat).toFixed(6)+", "+Number(d.padraoLng).toFixed(6)):""));
-    c.appendChild(item("Coord. transformador", d.trafoLat?(Number(d.trafoLat).toFixed(6)+", "+Number(d.trafoLng).toFixed(6)):""));
+    blocoLocalizacao(c, "Coordenada do padrão", d.padraoLat, d.padraoLng);
+    blocoLocalizacao(c, "Coordenada do transformador", d.trafoLat, d.trafoLng);
     c.appendChild(item("Nº transformador", d.numeroTrafo));
     c.appendChild(item("Potência (kVA)", d.potenciaTrafo));
     c.appendChild(item("Disjuntor", d.disjuntor?d.disjuntor+" A":""));
@@ -978,11 +997,125 @@ function carregarImagensRec(g, imgs, i){
   apiGet({ acao:"arquivo", fileId:imgs[i].id }).then(function(r){
     card.innerHTML="";
     if(r && r.ok && r.base64){
-      var img=document.createElement("img"); img.src="data:"+(r.mime||"image/jpeg")+";base64,"+r.base64; card.appendChild(img);
-      var lb=document.createElement("div"); lb.className="ajuda"; lb.style.margin="6px 0 0"; lb.textContent=imgs[i].nome||""; card.appendChild(lb);
+      var mime=r.mime||"image/jpeg";
+      var dataUrl="data:"+mime+";base64,"+r.base64;
+      var nome=imgs[i].nome||"foto.jpg";
+      var img=document.createElement("img"); img.src=dataUrl; card.appendChild(img);
+      botoesFoto(card, dataUrl, mime, nome);
+      var lb=document.createElement("div"); lb.className="ajuda"; lb.style.margin="6px 0 0"; lb.textContent=nome; card.appendChild(lb);
     } else { card.textContent="(erro ao carregar foto)"; }
     carregarImagensRec(g, imgs, i+1);
   }).catch(function(){ card.textContent="(falha ao carregar)"; carregarImagensRec(g, imgs, i+1); });
+}
+
+/* ---------- Localização: ver no mapa + copiar ---------- */
+function blocoLocalizacao(c, rotulo, lat, lng){
+  var box=document.createElement("div"); box.className="revisao-item";
+  var coord = lat ? (Number(lat).toFixed(6)+", "+Number(lng).toFixed(6)) : "—";
+  box.innerHTML="<b>"+rotulo+"</b>"+coord;
+  if(lat){
+    var acoes=document.createElement("div"); acoes.className="card-btns"; acoes.style.marginTop="10px";
+    var bMapa=document.createElement("button"); bMapa.className="btn-mini azul"; bMapa.textContent="🗺️ Ver no mapa";
+    bMapa.onclick=function(){ window.open("https://www.google.com/maps?q="+lat+","+lng, "_blank"); };
+    var bCopy=document.createElement("button"); bCopy.className="btn-mini cinza"; bCopy.textContent="📋 Copiar";
+    bCopy.onclick=function(){ copiarTexto(Number(lat).toFixed(6)+", "+Number(lng).toFixed(6)); };
+    acoes.appendChild(bMapa); acoes.appendChild(bCopy); box.appendChild(acoes);
+  }
+  c.appendChild(box);
+}
+function copiarTexto(t){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){ toast("Copiado: "+t); }).catch(function(){ copiaFallback(t); });
+  } else copiaFallback(t);
+}
+function copiaFallback(t){
+  try{
+    var ta=document.createElement("textarea"); ta.value=t; ta.style.position="fixed"; ta.style.opacity="0";
+    document.body.appendChild(ta); ta.focus(); ta.select();
+    document.execCommand("copy"); document.body.removeChild(ta); toast("Copiado: "+t);
+  }catch(e){ toast("Copie manualmente: "+t); }
+}
+
+/* ---------- Foto: ver, baixar, compartilhar ---------- */
+function botoesFoto(card, dataUrl, mime, nome){
+  var acoes=document.createElement("div"); acoes.className="card-btns tres"; acoes.style.marginTop="8px";
+  var bVer=document.createElement("button"); bVer.className="btn-mini cinza"; bVer.textContent="🔍 Ver";
+  bVer.onclick=function(){ ampliarFoto(dataUrl); };
+  var bBx=document.createElement("button"); bBx.className="btn-mini azul"; bBx.textContent="⬇️ Baixar";
+  bBx.onclick=function(){ baixarFoto(dataUrl, nome); };
+  var bCp=document.createElement("button"); bCp.className="btn-mini verm"; bCp.textContent="📤 Enviar";
+  bCp.onclick=function(){ compartilharFoto(dataUrl, mime, nome); };
+  acoes.appendChild(bVer); acoes.appendChild(bBx); acoes.appendChild(bCp);
+  card.appendChild(acoes);
+}
+function ampliarFoto(dataUrl){
+  document.getElementById("foto-img").src=dataUrl;
+  document.getElementById("foto-overlay").classList.remove("hidden");
+}
+function baixarFoto(dataUrl, nome){
+  try{
+    var a=document.createElement("a"); a.href=dataUrl; a.download=nome||"foto.jpg";
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    toast("Baixando "+(nome||"foto")+"...");
+  }catch(e){ window.open(dataUrl, "_blank"); }
+}
+function dataUrlParaFile(dataUrl, mime, nome){
+  var arr=dataUrl.split(","), bstr=atob(arr[1]), n=bstr.length, u8=new Uint8Array(n);
+  while(n--) u8[n]=bstr.charCodeAt(n);
+  return new File([u8], nome||"foto.jpg", { type:mime||"image/jpeg" });
+}
+function compartilharFoto(dataUrl, mime, nome){
+  try{
+    var file=dataUrlParaFile(dataUrl, mime, nome);
+    if(navigator.canShare && navigator.canShare({ files:[file] })){
+      navigator.share({ files:[file], title:nome||"Foto do levantamento" }).catch(function(){});
+    } else if(navigator.share){
+      navigator.share({ title:nome||"Foto do levantamento" }).catch(function(){});
+    } else {
+      toast("Compartilhamento não disponível. Use Baixar.");
+    }
+  }catch(e){ toast("Não foi possível compartilhar. Use Baixar."); }
+}
+
+/* ---------- Arquivados ---------- */
+function abrirArquivados(){
+  var c=document.getElementById("arq-conteudo"); c.innerHTML="";
+  document.getElementById("arq-overlay").classList.remove("hidden");
+  if(!navigator.onLine){ c.innerHTML="<div class='ajuda'>Precisa de internet para ver os arquivados.</div>"; return; }
+  var carregando=document.createElement("div"); carregando.className="ajuda"; carregando.textContent="Carregando..."; c.appendChild(carregando);
+  apiGet({ acao:"listarArquivados" }).then(function(r){
+    c.innerHTML="";
+    if(!r || !r.ok || !r.lista || !r.lista.length){ c.innerHTML="<div class='ajuda'>Nenhum levantamento arquivado.</div>"; return; }
+    r.lista.sort(function(a,b){ return (a.id<b.id)?1:(a.id>b.id)?-1:0; }).forEach(function(x){
+      c.appendChild(cardArquivado(x));
+    });
+  }).catch(function(){ c.innerHTML="<div class='ajuda'>Falha de conexão.</div>"; });
+}
+function cardArquivado(x){
+  var card=document.createElement("div"); card.className="card-local";
+  var topo=document.createElement("div"); topo.className="card-topo";
+  var esq=document.createElement("div");
+  var sub=(x.dataHora||"")+(x.colaborador?(" · "+x.colaborador):"");
+  esq.innerHTML="<b>"+(x.cliente||"Sem cliente")+"</b><br><span style='color:#5A6B82;font-size:14px'>"+sub+"</span>";
+  var tag=document.createElement("span"); tag.className="tag aberto"; tag.textContent="Arquivado";
+  topo.appendChild(esq); topo.appendChild(tag);
+  var btns=document.createElement("div"); btns.className="card-btns";
+  var bV=document.createElement("button"); bV.className="btn-mini cinza"; bV.textContent="👁️ Ver";
+  bV.onclick=function(){ verRecebido(x); };
+  var bR=document.createElement("button"); bR.className="btn-mini azul"; bR.textContent="↩️ Desarquivar";
+  bR.onclick=function(){
+    bR.disabled=true;
+    apiGet({ acao:"desarquivar", id:x.id }).then(function(res){
+      if(res && res.ok && res.desarquivado){
+        if(card.parentNode) card.parentNode.removeChild(card);
+        toast("Voltou para a página inicial.");
+        atualizarListas();
+      } else { toast((res && res.motivo) || "Não foi possível desarquivar."); bR.disabled=false; }
+    }).catch(function(){ toast("Falha de conexão."); bR.disabled=false; });
+  };
+  btns.appendChild(bV); btns.appendChild(bR);
+  card.appendChild(topo); card.appendChild(btns);
+  return card;
 }
 function cardAberto(a){
   var card=document.createElement("div"); card.className="card-local";
@@ -1167,6 +1300,9 @@ document.getElementById("g-salvar").onclick=function(){
 document.getElementById("map-confirmar").onclick=confirmarMapa;
 document.getElementById("map-cancelar").onclick=fecharMapa;
 document.getElementById("ver-fechar").onclick=function(){ document.getElementById("ver-overlay").classList.add("hidden"); };
+document.getElementById("btn-arquivados").onclick=abrirArquivados;
+document.getElementById("arq-fechar").onclick=function(){ document.getElementById("arq-overlay").classList.add("hidden"); };
+document.getElementById("foto-fechar").onclick=function(){ document.getElementById("foto-overlay").classList.add("hidden"); document.getElementById("foto-img").src=""; };
 
 // Sincronização automática ao reconectar.
 window.addEventListener("online", function(){ atualizarConexao(); carregarConfig(); sincronizar(true); });
