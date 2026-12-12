@@ -90,6 +90,7 @@
   .tag.pend{background:#FFF1D6; color:#8A5A00}
   .tag.ok{background:#E6F6EC; color:#1E6B40}
   .tag.aberto{background:#E8F0FB; color:#17408B}
+  .tag.coletivo{background:#FAEEDA; color:#854F0B; margin-left:6px}
   .mini-form{background:#fff; border:1px solid var(--borda); border-radius:16px; padding:16px; margin-bottom:14px}
   .card-local{background:#fff; border:1px solid var(--borda); border-radius:14px; padding:14px 16px; margin-bottom:10px}
   .card-topo{display:flex; justify-content:space-between; align-items:center; gap:10px}
@@ -102,6 +103,15 @@
   .map-overlay{position:fixed; inset:0; background:#fff; z-index:100; display:flex; flex-direction:column}
   .foto-overlay{position:fixed; inset:0; background:#000; z-index:120; display:flex; align-items:center; justify-content:center}
   .foto-overlay img{max-width:100%; max-height:100%; object-fit:contain}
+  .galeria-seta{position:absolute; top:50%; transform:translateY(-50%); z-index:2;
+    background:rgba(255,255,255,.18); color:#fff; border:none; width:52px; height:72px;
+    font-size:40px; line-height:1; cursor:pointer; border-radius:12px}
+  .galeria-seta.esq{left:10px} .galeria-seta.dir{right:10px}
+  .galeria-contador{position:absolute; top:20px; left:0; right:0; text-align:center;
+    color:#fff; font-size:15px; z-index:2}
+  .galeria-acoes{position:absolute; bottom:20px; left:0; right:0; display:flex; gap:12px;
+    justify-content:center; z-index:2}
+  .galeria-acoes .btn-mini{padding:12px 20px}
   .map-topo{padding:14px 16px; background:var(--azul); color:#fff; display:flex;
     justify-content:space-between; align-items:center; gap:10px; font-size:15px}
   .map-topo b{font-weight:700}
@@ -215,7 +225,14 @@
 <!-- Foto ampliada -->
 <div id="foto-overlay" class="foto-overlay hidden">
   <button class="btn-mini cinza" id="foto-fechar" style="position:absolute; top:16px; right:16px; padding:8px 18px; z-index:2">Fechar</button>
+  <button id="foto-prev" class="galeria-seta esq" aria-label="anterior">‹</button>
   <img id="foto-img" alt="foto">
+  <button id="foto-next" class="galeria-seta dir" aria-label="próxima">›</button>
+  <div id="foto-contador" class="galeria-contador"></div>
+  <div id="foto-acoes" class="galeria-acoes">
+    <button class="btn-mini azul" id="foto-baixar">⬇️ Baixar</button>
+    <button class="btn-mini verm" id="foto-enviar">📤 Enviar</button>
+  </div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -265,6 +282,7 @@ function novoLevantamento(){
     dataHora: new Date().toLocaleString("pt-BR"),
     colaborador:"", cliente:"",
     tipoRamal:"", disjuntor:"", polosDisjuntor:"", bitolaCabo:"",
+    padraoColetivo:false,
     padraoLat:"", padraoLng:"", trafoLat:"", trafoLng:"",
     numeroTrafo:"", potenciaTrafo:"",
     querDocumentos:false, observacoes:"",
@@ -433,6 +451,7 @@ function renderPasso(){
   else if(et.chave==="fotoPad"){
     c.appendChild(blocoFotos("padrao_de_entrada", MAX_FOTOS));
     c.appendChild(blocoRamal());
+    c.appendChild(blocoColetivo());
   }
   else if(et.chave==="disj"){
     c.appendChild(blocoNumeros("Disjuntor (A)", "disjuntor", CFG.disjuntores));
@@ -529,6 +548,36 @@ function blocoRamal(){
     grid.appendChild(b);
   });
   box.appendChild(l); box.appendChild(grid); return box;
+}
+function blocoColetivo(){
+  var box=document.createElement("div");
+  var l=document.createElement("div"); l.className="rotulo"; l.textContent="É padrão coletivo? (vários medidores)";
+  box.appendChild(l);
+  var grid=document.createElement("div"); grid.className="dois";
+  [["sim","Sim, é coletivo"],["nao","Não"]].forEach(function(par){
+    var b=document.createElement("button");
+    var ativo=(par[0]==="sim" && lev.padraoColetivo) || (par[0]==="nao" && !lev.padraoColetivo);
+    b.className="opc-btn"+(ativo?" sel":"");
+    b.textContent=par[1];
+    b.onclick=function(){ lev.padraoColetivo=(par[0]==="sim"); renderPasso(); };
+    grid.appendChild(b);
+  });
+  box.appendChild(grid);
+
+  if(lev.padraoColetivo){
+    var dica=document.createElement("div"); dica.className="ajuda";
+    dica.textContent="Num padrão coletivo, mostre QUAL é o medidor da geração. As fotos abaixo ajudam muito.";
+    box.appendChild(dica);
+    box.appendChild(rotuloSecao("Apontando o medidor da geração"));
+    box.appendChild(blocoFotos("coletivo_apontando_medidor", 2));
+    box.appendChild(rotuloSecao("Medidor da geração (mostrando os números)"));
+    box.appendChild(blocoFotos("coletivo_medidor_numeros", 2));
+    box.appendChild(rotuloSecao("Disjuntor da geração"));
+    box.appendChild(blocoFotos("coletivo_disjuntor_geracao", 2));
+    box.appendChild(rotuloSecao("Disjuntor da unidade"));
+    box.appendChild(blocoFotos("coletivo_disjuntor_unidade", 2));
+  }
+  return box;
 }
 function blocoPolos(){
   var box=document.createElement("div");
@@ -755,6 +804,12 @@ function blocoRevisao(){
   if(!contaFotos("transformador")) faltando.push("Foto do transformador");
   if(!lev.potenciaTrafo) faltando.push("Potência do transformador");
   if(!contaFotos("outras")) faltando.push("Outras fotos");
+  if(lev.padraoColetivo){
+    if(!contaFotos("coletivo_apontando_medidor")) faltando.push("Coletivo: apontando o medidor da geração");
+    if(!contaFotos("coletivo_medidor_numeros"))   faltando.push("Coletivo: medidor com os números");
+    if(!contaFotos("coletivo_disjuntor_geracao")) faltando.push("Coletivo: disjuntor da geração");
+    if(!contaFotos("coletivo_disjuntor_unidade")) faltando.push("Coletivo: disjuntor da unidade");
+  }
 
   if(faltando.length){
     var av=document.createElement("div"); av.className="aviso";
@@ -768,6 +823,7 @@ function blocoRevisao(){
     d.innerHTML="<b>"+r+"</b>"+(v&&String(v).trim()?v:"—"); return d; }
   box.appendChild(item("Colaborador", lev.colaborador));
   box.appendChild(item("Cliente", lev.cliente));
+  box.appendChild(item("Padrão coletivo", lev.padraoColetivo?"SIM":"Não"));
   box.appendChild(item("Tipo de ramal", lev.tipoRamal));
   box.appendChild(item("Coord. padrão", lev.padraoLat?Number(lev.padraoLat).toFixed(6)+", "+Number(lev.padraoLng).toFixed(6):""));
   box.appendChild(item("Coord. transformador", lev.trafoLat?Number(lev.trafoLat).toFixed(6)+", "+Number(lev.trafoLng).toFixed(6):""));
@@ -836,6 +892,7 @@ function postJSON(payload){
 function montarDados(l){
   return { id:l.id, dataHora:l.dataHora, colaborador:l.colaborador, cliente:l.cliente,
     tipoRamal:l.tipoRamal, disjuntor:l.disjuntor, polosDisjuntor:l.polosDisjuntor, bitolaCabo:l.bitolaCabo,
+    padraoColetivo:l.padraoColetivo?1:"",
     padraoLat:l.padraoLat, padraoLng:l.padraoLng, trafoLat:l.trafoLat, trafoLng:l.trafoLng,
     numeroTrafo:l.numeroTrafo, potenciaTrafo:l.potenciaTrafo, observacoes:l.observacoes };
 }
@@ -916,12 +973,13 @@ function atualizarListas(){
   }
 }
 function tituloSecao(t){ var d=document.createElement("div"); d.className="secao-titulo"; d.textContent=t; return d; }
+function seloColetivo(ehColetivo){ return ehColetivo ? " <span class='tag coletivo'>Coletivo</span>" : ""; }
 function cardRecebido(x){
   var card=document.createElement("div"); card.className="card-local";
   var topo=document.createElement("div"); topo.className="card-topo";
   var esq=document.createElement("div");
   var sub=(x.dataHora||"")+(x.colaborador?(" · "+x.colaborador):"");
-  esq.innerHTML="<b>"+(x.cliente||"Sem cliente")+"</b><br><span style='color:#5A6B82;font-size:14px'>"+sub+"</span>";
+  esq.innerHTML="<b>"+(x.cliente||"Sem cliente")+"</b>"+seloColetivo(x.coletivo)+"<br><span style='color:#5A6B82;font-size:14px'>"+sub+"</span>";
   var tag=document.createElement("span"); tag.className="tag ok"; tag.textContent="Recebido";
   topo.appendChild(esq); topo.appendChild(tag);
 
@@ -948,6 +1006,7 @@ function cardRecebido(x){
 }
 // Ver um levantamento recebido (de qualquer colaborador) com fotos, dentro do app.
 function verRecebido(x){
+  galeriaFotos=[];
   var c=document.getElementById("ver-conteudo"); c.innerHTML="";
   var carregando=document.createElement("div"); carregando.className="ajuda";
   carregando.textContent="Carregando levantamento...";
@@ -960,6 +1019,14 @@ function verRecebido(x){
     var d=r.dados||{};
     function item(rot,val){ var e=document.createElement("div"); e.className="revisao-item";
       e.innerHTML="<b>"+rot+"</b>"+(val && String(val).trim()?val:"—"); return e; }
+    // Botão de editar este levantamento (baixa do Drive e abre o formulário).
+    var bEd=document.createElement("button"); bEd.className="btn btn-azul"; bEd.textContent="✏️ Editar este levantamento";
+    bEd.onclick=function(){ editarRecebido(x, d, r.arquivos||[]); };
+    c.appendChild(bEd);
+    if(d.padraoColetivo){
+      var bc=document.createElement("div"); bc.className="aviso"; bc.style.color="#17408B";
+      bc.innerHTML="<b>⚡ PADRÃO COLETIVO</b> — verifique as fotos do medidor da geração."; c.appendChild(bc);
+    }
     c.appendChild(item("Cliente", d.cliente));
     c.appendChild(item("Colaborador", d.colaborador));
     c.appendChild(item("Data", d.dataHora));
@@ -988,6 +1055,50 @@ function verRecebido(x){
       c.appendChild(bvid);
     }
   }).catch(function(){ c.innerHTML="<div class='ajuda'>Falha de conexão.</div>"; });
+}
+/* ---------- Editar um levantamento recebido (baixa do Drive e reabre o formulário) ---------- */
+function editarRecebido(x, d, arquivos){
+  if(!navigator.onLine){ toast("Precisa de internet para editar."); return; }
+  var lev2=novoLevantamento();
+  lev2.id=d.id || x.id;
+  lev2.dataHora=d.dataHora || new Date().toLocaleString("pt-BR");
+  lev2.colaborador=d.colaborador||""; lev2.cliente=d.cliente||"";
+  lev2.tipoRamal=d.tipoRamal||""; lev2.disjuntor=d.disjuntor||""; lev2.polosDisjuntor=d.polosDisjuntor||"";
+  lev2.bitolaCabo=d.bitolaCabo||""; lev2.padraoColetivo=!!d.padraoColetivo;
+  lev2.padraoLat=d.padraoLat||""; lev2.padraoLng=d.padraoLng||"";
+  lev2.trafoLat=d.trafoLat||""; lev2.trafoLng=d.trafoLng||"";
+  lev2.numeroTrafo=d.numeroTrafo||""; lev2.potenciaTrafo=d.potenciaTrafo||"";
+  lev2.observacoes=d.observacoes||"";
+  lev2.querDocumentos=(arquivos||[]).some(function(a){
+    var cat=a.categoria||"";
+    return cat.indexOf("identidade")>=0 || cat.indexOf("fatura")>=0 || cat.indexOf("cpf")>=0 || cat.indexOf("outro_documento")>=0;
+  });
+  lev2.fotos=[];
+  baixarFotosEdicao(lev2, arquivos||[], 0);
+}
+function baixarFotosEdicao(lev2, arquivos, i){
+  var c=document.getElementById("ver-conteudo");
+  if(i>=arquivos.length){
+    document.getElementById("ver-overlay").classList.add("hidden");
+    abrirWizard(lev2);
+    toast("Pronto para editar. Altere e salve para reenviar.");
+    return;
+  }
+  c.innerHTML="<div class='ajuda'>Baixando arquivos para edição... "+(i+1)+" de "+arquivos.length+"</div>";
+  var a=arquivos[i];
+  apiGet({ acao:"arquivo", fileId:a.id }).then(function(r){
+    if(r && r.ok && r.base64){
+      var mime=r.mime||a.mime||"image/jpeg";
+      var cat=a.categoria || (a.isVideo?"video":"outras");
+      lev2.fotos.push({ categoria:cat, blob:base64ParaBlob(r.base64, mime), mime:mime });
+    }
+    baixarFotosEdicao(lev2, arquivos, i+1);
+  }).catch(function(){ baixarFotosEdicao(lev2, arquivos, i+1); });
+}
+function base64ParaBlob(b64, mime){
+  var bstr=atob(b64), n=bstr.length, u8=new Uint8Array(n);
+  while(n--) u8[n]=bstr.charCodeAt(n);
+  return new Blob([u8], { type:mime||"image/jpeg" });
 }
 function carregarImagensRec(g, imgs, i){
   if(i>=imgs.length) return;
@@ -1037,10 +1148,13 @@ function copiaFallback(t){
 }
 
 /* ---------- Foto: ver, baixar, compartilhar ---------- */
+var galeriaFotos=[], galeriaIdx=0;
 function botoesFoto(card, dataUrl, mime, nome){
+  var idx=galeriaFotos.length;
+  galeriaFotos.push({ dataUrl:dataUrl, mime:mime, nome:nome });
   var acoes=document.createElement("div"); acoes.className="card-btns tres"; acoes.style.marginTop="8px";
   var bVer=document.createElement("button"); bVer.className="btn-mini cinza"; bVer.textContent="🔍 Ver";
-  bVer.onclick=function(){ ampliarFoto(dataUrl); };
+  bVer.onclick=function(){ abrirGaleria(idx); };
   var bBx=document.createElement("button"); bBx.className="btn-mini azul"; bBx.textContent="⬇️ Baixar";
   bBx.onclick=function(){ baixarFoto(dataUrl, nome); };
   var bCp=document.createElement("button"); bCp.className="btn-mini verm"; bCp.textContent="📤 Enviar";
@@ -1048,10 +1162,23 @@ function botoesFoto(card, dataUrl, mime, nome){
   acoes.appendChild(bVer); acoes.appendChild(bBx); acoes.appendChild(bCp);
   card.appendChild(acoes);
 }
-function ampliarFoto(dataUrl){
-  document.getElementById("foto-img").src=dataUrl;
+function abrirGaleria(idx){
+  if(!galeriaFotos.length) return;
+  galeriaIdx=idx; mostraGaleria();
   document.getElementById("foto-overlay").classList.remove("hidden");
 }
+function mostraGaleria(){
+  var n=galeriaFotos.length; if(!n) return;
+  if(galeriaIdx<0) galeriaIdx=n-1;
+  if(galeriaIdx>=n) galeriaIdx=0;
+  var f=galeriaFotos[galeriaIdx];
+  document.getElementById("foto-img").src=f.dataUrl;
+  document.getElementById("foto-contador").textContent=(galeriaIdx+1)+" / "+n;
+  var mostrarSetas = n>1 ? "block" : "none";
+  document.getElementById("foto-prev").style.display=mostrarSetas;
+  document.getElementById("foto-next").style.display=mostrarSetas;
+}
+function ampliarFoto(dataUrl){ galeriaFotos=[{ dataUrl:dataUrl, mime:"image/jpeg", nome:"foto.jpg" }]; abrirGaleria(0); }
 function baixarFoto(dataUrl, nome){
   try{
     var a=document.createElement("a"); a.href=dataUrl; a.download=nome||"foto.jpg";
@@ -1096,7 +1223,7 @@ function cardArquivado(x){
   var topo=document.createElement("div"); topo.className="card-topo";
   var esq=document.createElement("div");
   var sub=(x.dataHora||"")+(x.colaborador?(" · "+x.colaborador):"");
-  esq.innerHTML="<b>"+(x.cliente||"Sem cliente")+"</b><br><span style='color:#5A6B82;font-size:14px'>"+sub+"</span>";
+  esq.innerHTML="<b>"+(x.cliente||"Sem cliente")+"</b>"+seloColetivo(x.coletivo)+"<br><span style='color:#5A6B82;font-size:14px'>"+sub+"</span>";
   var tag=document.createElement("span"); tag.className="tag aberto"; tag.textContent="Arquivado";
   topo.appendChild(esq); topo.appendChild(tag);
   var btns=document.createElement("div"); btns.className="card-btns";
@@ -1157,7 +1284,7 @@ function cardLocal(l){
   var card=document.createElement("div"); card.className="card-local";
   var topo=document.createElement("div"); topo.className="card-topo";
   var esq=document.createElement("div");
-  esq.innerHTML="<b>"+(l.cliente||"Sem cliente")+"</b><br><span style='color:#5A6B82;font-size:14px'>"+(l.dataHora||"")+"</span>";
+  esq.innerHTML="<b>"+(l.cliente||"Sem cliente")+"</b>"+seloColetivo(l.padraoColetivo)+"<br><span style='color:#5A6B82;font-size:14px'>"+(l.dataHora||"")+"</span>";
   var tag=document.createElement("span");
   tag.className="tag "+(l.sincronizado?"ok":"pend");
   tag.textContent=l.sincronizado?"Enviado":"Pendente";
@@ -1303,6 +1430,10 @@ document.getElementById("ver-fechar").onclick=function(){ document.getElementByI
 document.getElementById("btn-arquivados").onclick=abrirArquivados;
 document.getElementById("arq-fechar").onclick=function(){ document.getElementById("arq-overlay").classList.add("hidden"); };
 document.getElementById("foto-fechar").onclick=function(){ document.getElementById("foto-overlay").classList.add("hidden"); document.getElementById("foto-img").src=""; };
+document.getElementById("foto-prev").onclick=function(){ galeriaIdx--; mostraGaleria(); };
+document.getElementById("foto-next").onclick=function(){ galeriaIdx++; mostraGaleria(); };
+document.getElementById("foto-baixar").onclick=function(){ var f=galeriaFotos[galeriaIdx]; if(f) baixarFoto(f.dataUrl, f.nome); };
+document.getElementById("foto-enviar").onclick=function(){ var f=galeriaFotos[galeriaIdx]; if(f) compartilharFoto(f.dataUrl, f.mime, f.nome); };
 
 // Sincronização automática ao reconectar.
 window.addEventListener("online", function(){ atualizarConexao(); carregarConfig(); sincronizar(true); });
